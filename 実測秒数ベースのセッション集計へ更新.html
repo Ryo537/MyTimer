@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Page Pace - ランダムページめくりタイマー</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans JP', 'sans-serif'],
+                        mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+                    },
+                    colors: {
+                        surface: {
+                            900: '#0b0f17',
+                            800: '#131a26',
+                            700: '#1c2536',
+                            600: '#27344a'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #131a26;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #27344a;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b4e6d;
+        }
+
+        /* ページ切り替え時のフラッシュアニメーション */
+        @keyframes pageFlash {
+            0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); border-color: #38bdf8; }
+            50% { box-shadow: 0 0 28px 6px rgba(56, 189, 248, 0.35); border-color: #7dd3fc; }
+            100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); border-color: #27344a; }
+        }
+        .animate-flash {
+            animation: pageFlash 1s ease-out;
+        }
+
+        /* 完了時のフラッシュアニメーション */
+        @keyframes finishFlash {
+            0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7); border-color: #34d399; }
+            50% { box-shadow: 0 0 32px 8px rgba(52, 211, 153, 0.35); border-color: #6ee7b7; }
+            100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); border-color: #27344a; }
+        }
+        .animate-finish {
+            animation: finishFlash 1.2s ease-out;
+        }
+
+        /* 集計ポップ表示アニメーション */
+        @keyframes popIn {
+            0% { opacity: 0; transform: translateY(8px) scale(0.97); }
+            100% { opacity: 1; transform: translateY(0) scale(1); }
+        }
+        .animate-pop {
+            animation: popIn 0.25s ease-out forwards;
+        }
+
+        /* スライダーのカスタマイズ */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #27344a;
+            height: 6px;
+            border-radius: 3px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -5px;
+            background-color: #38bdf8;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+        }
+
+        /* number input の上下矢印を非表示 */
+        input[type="number"]::-webkit-inner-spin-button,
+        input[type="number"]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type="number"] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="bg-surface-900 text-slate-200 min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 antialiased selection:bg-sky-500/30 selection:text-sky-200">
+
+    <!-- メインコンテナ -->
+    <main id="app-card" class="w-full max-w-md bg-surface-800 border border-surface-600 rounded-3xl shadow-2xl shadow-black/50 p-5 sm:p-7 transition-all duration-300">
+
+        <!-- ヘッダー -->
+        <header class="flex items-center justify-between mb-6">
+            <div class="flex items-center gap-2.5">
+                <div class="w-8 h-8 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-sky-400">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6l4 2m6-2a10 10 0 11-20 0 10 10 0 0120 0z"></path>
+                    </svg>
+                </div>
+                <div>
+                    <h1 class="text-base font-bold tracking-tight text-slate-100 leading-none">Page Pace</h1>
+                    <p class="text-[11px] text-slate-400 mt-0.5">45秒〜ランダム・ゆらぎタイマー</p>
+                </div>
+            </div>
+            <span id="status-badge" class="text-[11px] font-medium px-2.5 py-1 rounded-full bg-surface-700 text-slate-400 border border-surface-600">
+                待機中
+            </span>
+        </header>
+
+        <!-- 設定＆ルーレット表示画面（待機中） -->
+        <section id="setup-view" class="space-y-5">
+            <!-- ページ数入力 -->
+            <div class="bg-surface-900/60 border border-surface-600/80 rounded-2xl p-4">
+                <label for="page-count-input" class="block text-xs font-medium text-slate-400 mb-3 text-center">
+                    総ページ数
+                </label>
+                <div class="flex items-center justify-center gap-4">
+                    <button id="btn-dec-page" type="button" class="w-12 h-12 rounded-xl bg-surface-700 hover:bg-surface-600 active:scale-95 text-slate-200 flex items-center justify-center transition text-2xl font-medium" aria-label="1ページ減らす">
+                        −
+                    </button>
+                    <div class="flex items-baseline gap-1.5">
+                        <input id="page-count-input" type="number" min="1" max="100" value="10" class="w-20 bg-transparent text-center text-4xl font-bold font-mono text-white focus:outline-none focus:ring-2 focus:ring-sky-500/50 rounded-lg py-1">
+                        <span class="text-sm text-slate-400 font-medium">P</span>
+                    </div>
+                    <button id="btn-inc-page" type="button" class="w-12 h-12 rounded-xl bg-surface-700 hover:bg-surface-600 active:scale-95 text-slate-200 flex items-center justify-center transition text-2xl font-medium" aria-label="1ページ増やす">
+                        ＋
+                    </button>
+                </div>
+            </div>
+
+            <!-- サマリー（合計時間＆終了予定時刻） -->
+            <div class="grid grid-cols-2 gap-3">
+                <div class="bg-surface-700/40 border border-surface-600/60 rounded-2xl p-3.5 text-center">
+                    <p class="text-[11px] text-slate-400 mb-1">合計所要時間</p>
+                    <p id="total-duration-display" class="text-lg font-bold font-mono text-sky-300">07:30</p>
+                </div>
+                <div class="bg-surface-700/40 border border-surface-600/60 rounded-2xl p-3.5 text-center">
+                    <p class="text-[11px] text-slate-400 mb-1">終了予定時刻</p>
+                    <p id="eta-display" class="text-lg font-bold font-mono text-emerald-300">--:--</p>
+                </div>
+            </div>
+
+            <!-- 各ページの割り当て時間（ルーレット結果） -->
+            <div>
+                <div class="flex items-center justify-between mb-2 px-1">
+                    <span class="text-xs font-medium text-slate-400">各ページの予定秒数</span>
+                    <button id="btn-reroll" type="button" class="text-xs font-medium text-sky-400 hover:text-sky-300 flex items-center gap-1 py-1.5 px-2.5 rounded-lg hover:bg-sky-500/10 active:scale-95 transition">
+                        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                        </svg>
+                        再抽選
+                    </button>
+                </div>
+                <div id="schedule-chips" class="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto p-2.5 bg-surface-900/50 border border-surface-600/60 rounded-2xl">
+                    <!-- JSでチップを生成 -->
+                </div>
+            </div>
+
+            <!-- スタートボタン -->
+            <button id="btn-start" type="button" class="w-full py-4 rounded-2xl bg-sky-500 hover:bg-sky-400 active:scale-[0.98] text-slate-950 font-bold text-base shadow-lg shadow-sky-500/25 transition flex items-center justify-center gap-2">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z"></path>
+                </svg>
+                タイマー開始
+            </button>
+
+            <!-- 設定画面の集計ボタン -->
+            <button id="btn-summary-setup" type="button" class="w-full py-3 rounded-2xl bg-surface-700 hover:bg-surface-600 border border-emerald-500/40 active:scale-[0.98] text-emerald-300 font-bold text-sm transition flex items-center justify-center gap-2">
+                <span>📊 集計</span>
+                <span id="setup-history-badge" class="text-[11px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-200">0件</span>
+            </button>
+        </section>
+
+        <!-- タイマー実行画面（一時停止なし：リセット & 次のPへ の2ボタンのみ） -->
+        <section id="timer-view" class="hidden space-y-6">
+            <!-- 円形プログレス＆カウントダウン -->
+            <div class="relative flex items-center justify-center my-2">
+                <svg class="w-56 h-56 -rotate-90" viewBox="0 0 200 200">
+                    <!-- 背景トラック -->
+                    <circle cx="100" cy="100" r="88" stroke="#1c2536" stroke-width="10" fill="none"></circle>
+                    <!-- 進捗リング -->
+                    <circle id="progress-ring" cx="100" cy="100" r="88" stroke="#38bdf8" stroke-width="10" fill="none"
+                        stroke-linecap="round"
+                        stroke-dasharray="552.92"
+                        stroke-dashoffset="0"></circle>
+                </svg>
+                <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                    <div class="text-xs font-medium text-slate-400 tracking-wider uppercase mb-1">
+                        PAGE <span id="current-page-display" class="text-sky-400 font-bold text-sm">1</span> / <span id="total-pages-display">10</span>
+                    </div>
+                    <div id="countdown-display" class="text-6xl font-bold font-mono text-white tracking-tight tabular-nums leading-none">
+                        45
+                    </div>
+                    <div id="target-sec-label" class="text-[11px] text-slate-400 mt-2 font-mono">
+                        目標: 45秒
+                    </div>
+                </div>
+            </div>
+
+            <!-- 全体の進捗バー -->
+            <div class="space-y-1.5">
+                <div class="flex justify-between text-[11px] text-slate-400 font-mono">
+                    <span id="overall-remaining-label">全体残り: 07:30</span>
+                    <span id="overall-eta-label">終了予定: --:--</span>
+                </div>
+                <div class="w-full h-2 bg-surface-900 rounded-full overflow-hidden border border-surface-600/50">
+                    <div id="overall-progress-bar" class="h-full bg-gradient-to-r from-sky-500 to-emerald-400 transition-all duration-150 ease-linear" style="width: 0%;"></div>
+                </div>
+            </div>
+
+            <!-- 次ページ予告 -->
+            <div class="text-center text-xs text-slate-400">
+                <span id="next-page-preview">次のページ: --秒</span>
+            </div>
+
+            <!-- コントロールボタン（2ボタン構成） -->
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btn-reset" type="button" class="py-3.5 px-3 rounded-2xl bg-surface-700 hover:bg-surface-600 active:scale-95 text-slate-300 text-sm font-semibold transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                    リセット
+                </button>
+                <button id="btn-skip" type="button" class="py-3.5 px-3 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 active:scale-95 text-sky-300 text-sm font-semibold transition flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 5l7 7-7 7M5 5l7 7-7 7"></path>
+                    </svg>
+                    次のPへ
+                </button>
+            </div>
+        </section>
+
+        <!-- 完了画面 -->
+        <section id="complete-view" class="hidden py-4 text-center space-y-5">
+            <div class="w-16 h-16 mx-auto rounded-full bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-400">
+                <svg class="w-8 h-8" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path>
+                </svg>
+            </div>
+            <div>
+                <h2 class="text-xl font-bold text-white">全ページ完了！</h2>
+                <p id="complete-summary" class="text-xs text-slate-400 mt-1.5">今回のセッションを履歴に保存しました。</p>
+            </div>
+
+            <!-- 今回セッションの実績カード -->
+            <div class="bg-surface-900/70 border border-surface-600/80 rounded-2xl p-3.5 flex items-center justify-between text-xs">
+                <span class="text-slate-400">今回実績</span>
+                <span id="last-session-badge" class="font-mono font-bold text-sky-300">0P / 00:00</span>
+            </div>
+
+            <!-- 完了画面の集計＆次のコースへボタン -->
+            <div class="grid grid-cols-2 gap-3">
+                <button id="btn-summary-complete" type="button" class="py-3.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.98] text-slate-950 font-bold text-sm transition flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/20">
+                    <span>📊 集計</span>
+                </button>
+                <button id="btn-next-course" type="button" class="py-3.5 px-3 rounded-2xl bg-surface-700 hover:bg-surface-600 border border-surface-600 active:scale-[0.98] text-slate-100 font-bold text-sm transition">
+                    次のコースへ（リセット）
+                </button>
+            </div>
+        </section>
+
+        <!-- セッション積み上げ集計エリア（集計ボタン押下でポンッと表示） -->
+        <section id="summary-panel" class="hidden mt-5 pt-4 border-t border-surface-600/70 space-y-3.5 animate-pop">
+            <div class="flex items-center justify-between">
+                <h2 class="text-xs font-bold text-emerald-300 tracking-wide">累計対応サマリー</h2>
+                <div class="flex items-center gap-2">
+                    <button id="btn-clear-history" type="button" class="text-[11px] font-medium text-rose-300 hover:text-rose-200 bg-rose-500/10 border border-rose-500/30 rounded-lg px-2.5 py-1 active:scale-95 transition">
+                        履歴クリア
+                    </button>
+                    <button id="btn-close-summary" type="button" class="text-[11px] font-medium text-slate-400 hover:text-slate-200 bg-surface-700 rounded-lg px-2 py-1 transition">
+                        閉じる
+                    </button>
+                </div>
+            </div>
+
+            <!-- 大きくポンッと出る合計カード -->
+            <div class="bg-gradient-to-br from-emerald-500/15 via-surface-900 to-sky-500/10 border border-emerald-400/40 rounded-2xl p-4 text-center space-y-2 shadow-lg shadow-emerald-950/30">
+                <p class="text-[11px] text-slate-400">完走セッション累計時間</p>
+                <p id="summary-total-mmss" class="text-4xl font-bold font-mono text-emerald-300 tracking-tight">00分00秒</p>
+                <p id="summary-total-approx" class="text-sm font-bold font-mono text-amber-300">約0.0分</p>
+                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-surface-600/60 text-center">
+                    <div>
+                        <p class="text-[10px] text-slate-400">セッション</p>
+                        <p id="summary-session-count" class="text-xs font-mono font-bold text-white">0回</p>
+                    </div>
+                    <div>
+                        <p class="text-[10px] text-slate-400">総ページ数</p>
+                        <p id="summary-page-count" class="text-xs font-mono font-bold text-sky-300">0P</p>
+                    </div>
+                    <div>
+                        <p class="text-[10px] text-slate-400">合計秒数</p>
+                        <p id="summary-total-sec" class="text-xs font-mono font-bold text-slate-200">0秒</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 履歴一覧（直近のセッション） -->
+            <div class="space-y-1.5">
+                <div class="flex items-center justify-between px-1">
+                    <span class="text-[11px] font-medium text-slate-400">セッション履歴</span>
+                    <span id="history-count-label" class="text-[10px] font-mono text-slate-500">0件</span>
+                </div>
+                <div id="history-list" class="max-h-40 overflow-y-auto space-y-1.5 p-2 bg-surface-900/60 border border-surface-600/60 rounded-2xl">
+                    <p class="text-xs text-slate-500 text-center py-4">まだ完走したセッションはありません</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 通知音・スマホ向け設定フッター -->
+        <footer class="mt-6 pt-4 border-t border-surface-600/70 space-y-3.5">
+            <!-- 音量・テスト音 -->
+            <div class="space-y-2">
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-2.5 flex-1">
+                        <button id="btn-mute" type="button" class="text-slate-400 hover:text-slate-200 transition p-1" aria-label="ミュート切り替え">
+                            <svg id="icon-vol-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"></path>
+                            </svg>
+                            <svg id="icon-vol-off" class="w-4 h-4 hidden text-rose-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"></path>
+                            </svg>
+                        </button>
+                        <input id="volume-slider" type="range" min="0" max="1" step="0.05" value="0.5" class="w-24 sm:w-28" aria-label="音量">
+                    </div>
+                    <button id="btn-test-sound" type="button" class="text-[11px] font-medium px-3 py-1.5 rounded-lg bg-surface-700 hover:bg-surface-600 text-slate-300 active:scale-95 transition whitespace-nowrap">
+                        🔔 テスト音 (1秒)
+                    </button>
+                </div>
+                <!-- 音声再生ステータス表示 -->
+                <div class="px-1">
+                    <p id="audio-status" class="text-[10px] text-slate-400 font-mono leading-snug break-all">
+                        音声状態: 待機中
+                    </p>
+                </div>
+            </div>
+
+            <!-- スマホ向け設定（バイブレーション & スリープ防止） -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-surface-600/40">
+                <!-- バイブレーション ON/OFF -->
+                <label class="flex items-center justify-between gap-2 bg-surface-900/50 border border-surface-600/50 rounded-xl px-3 py-2 cursor-pointer select-none">
+                    <div class="flex flex-col">
+                        <span class="text-xs font-medium text-slate-200">バイブ通知 (1秒)</span>
+                        <span id="vibrate-status" class="text-[10px] text-slate-400">OFF</span>
+                    </div>
+                    <div class="relative inline-flex items-center">
+                        <input id="toggle-vibrate" type="checkbox" class="sr-only peer">
+                        <div class="w-9 h-5 bg-surface-600 peer-focus:outline-none rounded-full peer peer-checked:bg-sky-500 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                    </div>
+                </label>
+
+                <!-- 画面スリープ防止 ON/OFF -->
+                <label class="flex items-center justify-between gap-2 bg-surface-900/50 border border-surface-600/50 rounded-xl px-3 py-2 cursor-pointer select-none">
+                    <div class="flex flex-col">
+                        <span class="text-xs font-medium text-slate-200">スリープ防止</span>
+                        <span id="wakelock-status" class="text-[10px] text-slate-400">待機中</span>
+                    </div>
+                    <div class="relative inline-flex items-center">
+                        <input id="toggle-wakelock" type="checkbox" checked class="sr-only peer">
+                        <div class="w-9 h-5 bg-surface-600 peer-focus:outline-none rounded-full peer peer-checked:bg-emerald-500 transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+                    </div>
+                </label>
+            </div>
+        </footer>
+    </main>
+
+    <!-- トースト通知用 -->
+    <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 bg-surface-700 border border-sky-500/40 text-sky-200 text-xs font-medium px-4 py-2 rounded-full shadow-xl opacity-0 pointer-events-none transition-opacity duration-300 z-50">
+        ページをめくってください
+    </div>
+
+    <script>
+        /**
+         * Page Pace - eラーニング用ランダムページめくりタイマー
+         * - 45秒〜ランダム秒数（最低45秒保証）の自動抽選
+         * - 一時停止なしのノンストップ進行
+         * - 完走セッションの自動履歴保存（localStorage）＆集計表示
+         * - 埋め込みWAV (<audio playsinline>) + Web Audio API フォールバック
+         */
+
+        const STORAGE_KEY = 'page_pace_session_history_v1';
+
+        // --- 状態管理 ---
+        const state = {
+            pageCount: 10,
+            schedule: [],          // 各ページの目標秒数配列
+            currentIndex: 0,       // 現在のページインデックス (0始まり)
+            pageElapsedMs: 0,      // 現在のページで経過したミリ秒
+            sessionElapsedMs: 0,   // セッション全体の経過ミリ秒
+            lastTickTime: null,    // 前回ティックのタイムスタンプ
+            isRunning: false,
+            sessionStartMs: null,  // セッション開始時刻 (Date.now())
+            hadSkip: false,        // 「次のPへ」でスキップしたかどうか
+            completedPages: 0,     // 消化済みページ数
+            intervalId: null,
+            etaTimerId: null,
+            volume: 0.5,
+            isMuted: false,
+            audioCtx: null,
+            wavChimeUrl: null,
+            wavCompleteUrl: null,
+            audioChimeEl: null,
+            audioCompleteEl: null,
+            vibrateEnabled: false,
+            wakeLockEnabled: true,
+            wakeLockSentinel: null,
+            history: []            // 完走セッション履歴 [{ id, completedAt, pages, seconds }]
+        };
+
+        // --- DOM要素 ---
+        const el = {
+            appCard: document.getElementById('app-card'),
+            statusBadge: document.getElementById('status-badge'),
+            setupView: document.getElementById('setup-view'),
+            timerView: document.getElementById('timer-view'),
+            completeView: document.getElementById('complete-view'),
+
+            pageCountInput: document.getElementById('page-count-input'),
+            btnDecPage: document.getElementById('btn-dec-page'),
+            btnIncPage: document.getElementById('btn-inc-page'),
+            totalDurationDisplay: document.getElementById('total-duration-display'),
+            etaDisplay: document.getElementById('eta-display'),
+            scheduleChips: document.getElementById('schedule-chips'),
+            btnReroll: document.getElementById('btn-reroll'),
+            btnStart: document.getElementById('btn-start'),
+            btnSummarySetup: document.getElementById('btn-summary-setup'),
+            setupHistoryBadge: document.getElementById('setup-history-badge'),
+
+            progressRing: document.getElementById('progress-ring'),
+            currentPageDisplay: document.getElementById('current-page-display'),
+            totalPagesDisplay: document.getElementById('total-pages-display'),
+            countdownDisplay: document.getElementById('countdown-display'),
+            targetSecLabel: document.getElementById('target-sec-label'),
+            overallRemainingLabel: document.getElementById('overall-remaining-label'),
+            overallEtaLabel: document.getElementById('overall-eta-label'),
+            overallProgressBar: document.getElementById('overall-progress-bar'),
+            nextPagePreview: document.getElementById('next-page-preview'),
+
+            btnReset: document.getElementById('btn-reset'),
+            btnSkip: document.getElementById('btn-skip'),
+
+            completeSummary: document.getElementById('complete-summary'),
+            lastSessionBadge: document.getElementById('last-session-badge'),
+            btnSummaryComplete: document.getElementById('btn-summary-complete'),
+            btnNextCourse: document.getElementById('btn-next-course'),
+
+            summaryPanel: document.getElementById('summary-panel'),
+            btnClearHistory: document.getElementById('btn-clear-history'),
+            btnCloseSummary: document.getElementById('btn-close-summary'),
+            summaryTotalMmss: document.getElementById('summary-total-mmss'),
+            summaryTotalApprox: document.getElementById('summary-total-approx'),
+            summarySessionCount: document.getElementById('summary-session-count'),
+            summaryPageCount: document.getElementById('summary-page-count'),
+            summaryTotalSec: document.getElementById('summary-total-sec'),
+            historyCountLabel: document.getElementById('history-count-label'),
+            historyList: document.getElementById('history-list'),
+
+            btnMute: document.getElementById('btn-mute'),
+            iconVolOn: document.getElementById('icon-vol-on'),
+            iconVolOff: document.getElementById('icon-vol-off'),
+            volumeSlider: document.getElementById('volume-slider'),
+            btnTestSound: document.getElementById('btn-test-sound'),
+            audioStatus: document.getElementById('audio-status'),
+            toggleVibrate: document.getElementById('toggle-vibrate'),
+            vibrateStatus: document.getElementById('vibrate-status'),
+            toggleWakeLock: document.getElementById('toggle-wakelock'),
+            wakeLockStatus: document.getElementById('wakelock-status'),
+            toast: document.getElementById('toast')
+        };
+
+        const RING_CIRCUMFERENCE = 2 * Math.PI * 88;
+        const supportsVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+        const supportsWakeLock = typeof navigator !== 'undefined' && 'wakeLock' in navigator && typeof navigator.wakeLock.request === 'function';
+
+        // --- localStorage 履歴管理 ---
+        function loadHistory() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) {
+                    state.history = [];
+                    return;
+                }
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) {
+                    state.history = parsed.filter(item =>
+                        item &&
+                        typeof item.pages === 'number' &&
+                        typeof item.seconds === 'number' &&
+                        Number.isFinite(item.pages) &&
+                        Number.isFinite(item.seconds)
+                    ).map(item => ({
+                        id: item.id || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                        completedAt: item.completedAt || '--:--',
+                        pages: Math.max(1, Math.round(item.pages)),
+                        totalPages: typeof item.totalPages === 'number' && Number.isFinite(item.totalPages)
+                            ? Math.max(Math.round(item.pages), Math.round(item.totalPages))
+                            : Math.max(1, Math.round(item.pages)),
+                        seconds: Math.max(1, Math.round(item.seconds)),
+                        skipped: Boolean(item.skipped),
+                        status: item.status === 'partial' ? 'partial' : 'completed'
+                    }));
+                } else {
+                    state.history = [];
+                }
+            } catch (err) {
+                console.warn('Failed to load history from localStorage:', err);
+                state.history = [];
+            }
+        }
+
+        function saveHistory() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state.history));
+            } catch (err) {
+                console.warn('Failed to save history to localStorage:', err);
+            }
+        }
+
+        function getActualElapsedSeconds() {
+            if (!state.isRunning && !state.sessionStartMs) {
+                return Math.max(0, Math.floor(state.sessionElapsedMs / 1000));
+            }
+            const now = Date.now();
+            const liveDelta = state.isRunning && state.sessionStartMs
+                ? Math.max(0, now - state.sessionStartMs)
+                : 0;
+            const totalMs = Math.max(state.sessionElapsedMs, liveDelta);
+            return Math.max(0, Math.floor(totalMs / 1000));
+        }
+
+        function recordSessionHistory(pages, totalPages, seconds, options = {}) {
+            const safeSeconds = Math.max(0, Math.floor(seconds));
+            const safePages = Math.max(0, Math.round(pages));
+            if (safeSeconds < 1 || safePages < 1) {
+                return null;
+            }
+
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const entry = {
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                completedAt: `${hh}:${mm}`,
+                pages: safePages,
+                totalPages: Math.max(safePages, Math.round(totalPages || safePages)),
+                seconds: safeSeconds,
+                skipped: Boolean(options.skipped),
+                status: options.status === 'partial' ? 'partial' : 'completed'
+            };
+            state.history.push(entry);
+            saveHistory();
+            renderHistorySummary();
+            return entry;
+        }
+
+        function clearHistory() {
+            state.history = [];
+            saveHistory();
+            renderHistorySummary();
+            showToast('履歴をクリアしました');
+        }
+
+        function renderHistorySummary() {
+            const count = state.history.length;
+            const totalPages = state.history.reduce((sum, item) => sum + item.pages, 0);
+            const totalSec = state.history.reduce((sum, item) => sum + item.seconds, 0);
+
+            el.setupHistoryBadge.textContent = `${count}件`;
+            el.historyCountLabel.textContent = `${count}件`;
+
+            el.summaryTotalMmss.textContent = formatMinSecJP(totalSec);
+            el.summaryTotalApprox.textContent = `約${(totalSec / 60).toFixed(1)}分`;
+            el.summarySessionCount.textContent = `${count}回`;
+            el.summaryPageCount.textContent = `${totalPages}P`;
+            el.summaryTotalSec.textContent = `${totalSec}秒`;
+
+            if (count === 0) {
+                el.historyList.innerHTML = '<p class="text-xs text-slate-500 text-center py-4">まだ記録されたセッションはありません</p>';
+                return;
+            }
+
+            // 直近のセッションを上から表示（番号は #1, #2... の順で付与）
+            const rows = state.history
+                .map((item, idx) => ({ ...item, seq: idx + 1 }))
+                .reverse()
+                .map(item => {
+                    const skipBadge = item.skipped
+                        ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">スキップ有</span>'
+                        : '<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">スキップ無</span>';
+                    const partialBadge = item.status === 'partial'
+                        ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-slate-300">途中</span>'
+                        : '';
+                    return `
+                        <div class="flex items-center justify-between gap-2 text-xs font-mono bg-surface-800/90 border border-surface-600/50 rounded-xl px-3 py-2">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-emerald-400 font-bold">#${item.seq}</span>
+                                <span class="text-slate-200 font-semibold">${item.pages}/${item.totalPages}P</span>
+                                <span class="text-sky-300">${formatMMSS(item.seconds)} (${item.seconds}s)</span>
+                                ${skipBadge}
+                                ${partialBadge}
+                            </div>
+                            <span class="text-[11px] text-slate-500 shrink-0">${item.completedAt}</span>
+                        </div>
+                    `;
+                })
+                .join('');
+
+            el.historyList.innerHTML = rows;
+        }
+
+        function openSummaryPanel() {
+            renderHistorySummary();
+            el.summaryPanel.classList.remove('hidden');
+            el.summaryPanel.classList.remove('animate-pop');
+            void el.summaryPanel.offsetWidth;
+            el.summaryPanel.classList.add('animate-pop');
+            el.summaryPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function closeSummaryPanel() {
+            el.summaryPanel.classList.add('hidden');
+        }
+
+        // --- バイブレーション制御 ---
+        function updateVibrateUI() {
+            if (!supportsVibrate) {
+                el.toggleVibrate.checked = false;
+                el.toggleVibrate.disabled = true;
+                el.vibrateStatus.textContent = '非対応端末';
+                el.vibrateStatus.className = 'text-[10px] text-slate-500';
+                return;
+            }
+            el.vibrateStatus.textContent = state.vibrateEnabled ? 'ON' : 'OFF';
+            el.vibrateStatus.className = state.vibrateEnabled
+                ? 'text-[10px] text-sky-400'
+                : 'text-[10px] text-slate-400';
+        }
+
+        function triggerVibration() {
+            if (!state.vibrateEnabled || !supportsVibrate) return;
+            try {
+                navigator.vibrate(1000);
+            } catch (err) {
+                console.warn('Vibration failed:', err);
+            }
+        }
+
+        // --- Wake Lock (スリープ防止) 制御 ---
+        function updateWakeLockUI(text, isActive = false) {
+            if (!supportsWakeLock) {
+                el.toggleWakeLock.checked = false;
+                el.toggleWakeLock.disabled = true;
+                el.wakeLockStatus.textContent = '非対応ブラウザ';
+                el.wakeLockStatus.className = 'text-[10px] text-slate-500';
+                return;
+            }
+            el.wakeLockStatus.textContent = text;
+            el.wakeLockStatus.className = isActive
+                ? 'text-[10px] text-emerald-400'
+                : 'text-[10px] text-slate-400';
+        }
+
+        async function requestWakeLock() {
+            if (!supportsWakeLock || !state.wakeLockEnabled) return;
+            try {
+                if (state.wakeLockSentinel) return;
+                const sentinel = await navigator.wakeLock.request('screen');
+                state.wakeLockSentinel = sentinel;
+                updateWakeLockUI('スリープ防止中', true);
+
+                sentinel.addEventListener('release', () => {
+                    state.wakeLockSentinel = null;
+                    if (state.isRunning && state.wakeLockEnabled) {
+                        updateWakeLockUI('再取得待ち', false);
+                    } else {
+                        updateWakeLockUI(state.wakeLockEnabled ? '待機中' : 'OFF', false);
+                    }
+                });
+            } catch (err) {
+                console.warn('Wake Lock request failed:', err);
+                state.wakeLockSentinel = null;
+                updateWakeLockUI('取得不可', false);
+            }
+        }
+
+        async function releaseWakeLock() {
+            if (!state.wakeLockSentinel) {
+                if (supportsWakeLock) {
+                    updateWakeLockUI(state.wakeLockEnabled ? '待機中' : 'OFF', false);
+                }
+                return;
+            }
+            try {
+                await state.wakeLockSentinel.release();
+            } catch (_) {
+                // 解放済みエラーは無視
+            } finally {
+                state.wakeLockSentinel = null;
+                if (supportsWakeLock) {
+                    updateWakeLockUI(state.wakeLockEnabled ? '待機中' : 'OFF', false);
+                }
+            }
+        }
+
+        // --- 音声ステータス表示 ---
+        function setAudioStatus(message, tone = 'neutral') {
+            if (!el.audioStatus) return;
+            el.audioStatus.textContent = message;
+            const toneClass = {
+                neutral: 'text-slate-400',
+                ok: 'text-emerald-400',
+                warn: 'text-amber-300',
+                error: 'text-rose-400'
+            }[tone] || 'text-slate-400';
+            el.audioStatus.className = `text-[10px] font-mono leading-snug break-all ${toneClass}`;
+        }
+
+        /**
+         * 16bitモノラルPCMのWAV音源（ちょうど1.0秒）を生成してBlob URLを返す
+         */
+        function createChimeWavUrl(isComplete = false) {
+            const sampleRate = 22050;
+            const duration = 1.0;
+            const numSamples = Math.floor(sampleRate * duration);
+            const buffer = new ArrayBuffer(44 + numSamples * 2);
+            const view = new DataView(buffer);
+
+            const writeStr = (offset, str) => {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset + i, str.charCodeAt(i));
+                }
+            };
+
+            writeStr(0, 'RIFF');
+            view.setUint32(4, 36 + numSamples * 2, true);
+            writeStr(8, 'WAVE');
+            writeStr(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeStr(36, 'data');
+            view.setUint32(40, numSamples * 2, true);
+
+            for (let i = 0; i < numSamples; i++) {
+                const t = i / sampleRate;
+                let sample = 0;
+
+                if (!isComplete) {
+                    const attack = Math.min(1, t / 0.02);
+                    const decay = Math.exp(-3.2 * t);
+                    const tail = t > 0.92 ? Math.max(0, (1.0 - t) / 0.08) : 1;
+                    const env = attack * decay * tail;
+                    sample = (Math.sin(2 * Math.PI * 880 * t) * 0.85 + Math.sin(2 * Math.PI * 1760 * t) * 0.15) * env;
+                } else {
+                    let s1 = 0;
+                    if (t < 0.45) {
+                        const a1 = Math.min(1, t / 0.015);
+                        const d1 = Math.exp(-5.0 * t);
+                        const tl1 = t > 0.40 ? Math.max(0, (0.45 - t) / 0.05) : 1;
+                        s1 = Math.sin(2 * Math.PI * 659.25 * t) * a1 * d1 * tl1 * 0.6;
+                    }
+                    let s2 = 0;
+                    if (t >= 0.25) {
+                        const lt = t - 0.25;
+                        const a2 = Math.min(1, lt / 0.02);
+                        const d2 = Math.exp(-3.5 * lt);
+                        const tl2 = t > 0.92 ? Math.max(0, (1.0 - t) / 0.08) : 1;
+                        s2 = Math.sin(2 * Math.PI * 880.0 * lt) * a2 * d2 * tl2 * 0.85;
+                    }
+                    sample = s1 + s2;
+                }
+
+                const clamped = Math.max(-1, Math.min(1, sample * 0.8));
+                view.setInt16(44 + i * 2, Math.round(clamped * 32767), true);
+            }
+
+            const blob = new Blob([buffer], { type: 'audio/wav' });
+            return URL.createObjectURL(blob);
+        }
+
+        function initWavAudio() {
+            try {
+                state.wavChimeUrl = createChimeWavUrl(false);
+                state.wavCompleteUrl = createChimeWavUrl(true);
+
+                state.audioChimeEl = new Audio(state.wavChimeUrl);
+                state.audioChimeEl.preload = 'auto';
+                state.audioChimeEl.setAttribute('playsinline', '');
+                state.audioChimeEl.setAttribute('webkit-playsinline', '');
+
+                state.audioCompleteEl = new Audio(state.wavCompleteUrl);
+                state.audioCompleteEl.preload = 'auto';
+                state.audioCompleteEl.setAttribute('playsinline', '');
+                state.audioCompleteEl.setAttribute('webkit-playsinline', '');
+            } catch (err) {
+                console.warn('WAV audio init failed:', err);
+                setAudioStatus(`音声状態: WAV初期化エラー (${err.message || err})`, 'error');
+            }
+        }
+
+        function ensureAudioContext() {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return null;
+            if (!state.audioCtx) {
+                state.audioCtx = new AudioCtx();
+            }
+            if (state.audioCtx.state === 'suspended') {
+                state.audioCtx.resume().catch(() => {});
+            }
+            return state.audioCtx;
+        }
+
+        function unlockAudioForAutoplay() {
+            ensureAudioContext();
+
+            const targets = [state.audioChimeEl, state.audioCompleteEl].filter(Boolean);
+            targets.forEach((audioEl) => {
+                try {
+                    const prevVol = audioEl.volume;
+                    audioEl.volume = 0;
+                    const p = audioEl.play();
+                    if (p && typeof p.then === 'function') {
+                        p.then(() => {
+                            audioEl.pause();
+                            audioEl.currentTime = 0;
+                            audioEl.volume = prevVol || state.volume;
+                        }).catch(() => {
+                            audioEl.volume = prevVol || state.volume;
+                        });
+                    } else {
+                        audioEl.pause();
+                        audioEl.currentTime = 0;
+                        audioEl.volume = prevVol || state.volume;
+                    }
+                } catch (_) {}
+            });
+            setAudioStatus('音声状態: 再生準備OK (アンロック済)', 'neutral');
+        }
+
+        async function playWebAudioFallback(isComplete = false) {
+            const ctx = ensureAudioContext();
+            if (!ctx) throw new Error('Web Audio API 非対応');
+            if (ctx.state === 'suspended') await ctx.resume();
+
+            const now = ctx.currentTime;
+            const masterGain = ctx.createGain();
+            masterGain.connect(ctx.destination);
+            masterGain.gain.setValueAtTime(state.volume * 0.6, now);
+
+            if (!isComplete) {
+                const osc1 = ctx.createOscillator();
+                const osc2 = ctx.createOscillator();
+                const env = ctx.createGain();
+
+                osc1.type = 'sine';
+                osc1.frequency.setValueAtTime(880, now);
+
+                osc2.type = 'triangle';
+                osc2.frequency.setValueAtTime(1760, now);
+
+                const osc2Gain = ctx.createGain();
+                osc2Gain.gain.setValueAtTime(0.15, now);
+
+                env.gain.setValueAtTime(0.0001, now);
+                env.gain.linearRampToValueAtTime(1.0, now + 0.02);
+                env.gain.exponentialRampToValueAtTime(0.0001, now + 1.0);
+
+                osc1.connect(env);
+                osc2.connect(osc2Gain);
+                osc2Gain.connect(env);
+                env.connect(masterGain);
+
+                osc1.start(now);
+                osc2.start(now);
+                osc1.stop(now + 1.0);
+                osc2.stop(now + 1.0);
+            } else {
+                const notes = [
+                    { freq: 659.25, start: 0.0, dur: 0.45 },
+                    { freq: 880.00, start: 0.25, dur: 0.75 }
+                ];
+                notes.forEach(n => {
+                    const osc = ctx.createOscillator();
+                    const env = ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(n.freq, now + n.start);
+
+                    env.gain.setValueAtTime(0.0001, now + n.start);
+                    env.gain.linearRampToValueAtTime(0.9, now + n.start + 0.02);
+                    env.gain.exponentialRampToValueAtTime(0.0001, now + n.start + n.dur);
+
+                    osc.connect(env);
+                    env.connect(masterGain);
+                    osc.start(now + n.start);
+                    osc.stop(now + n.start + n.dur);
+                });
+            }
+        }
+
+        async function playChime(isComplete = false) {
+            if (state.isMuted || state.volume <= 0) {
+                setAudioStatus('音声状態: ミュート中 (音量 0%)', 'warn');
+                return;
+            }
+
+            const volPercent = Math.round(state.volume * 100);
+            const audioEl = isComplete ? state.audioCompleteEl : state.audioChimeEl;
+
+            if (audioEl) {
+                try {
+                    audioEl.pause();
+                    audioEl.currentTime = 0;
+                    audioEl.volume = Math.max(0, Math.min(1, state.volume));
+                    await audioEl.play();
+                    setAudioStatus(`再生OK (<audio> WAV / 音量 ${volPercent}%)`, 'ok');
+                    return;
+                } catch (wavErr) {
+                    try {
+                        await playWebAudioFallback(isComplete);
+                        setAudioStatus('再生OK (Web Audioフォールバック)', 'warn');
+                    } catch (waErr) {
+                        const errDetail = (waErr && waErr.message) ? waErr.message : (wavErr && wavErr.message ? wavErr.message : String(wavErr));
+                        setAudioStatus(`ブロック/エラー: ${errDetail}`, 'error');
+                    }
+                    return;
+                }
+            }
+
+            try {
+                await playWebAudioFallback(isComplete);
+                setAudioStatus('再生OK (Web Audioフォールバック)', 'warn');
+            } catch (waErr) {
+                const errDetail = (waErr && waErr.message) ? waErr.message : String(waErr);
+                setAudioStatus(`ブロック/エラー: ${errDetail}`, 'error');
+            }
+        }
+
+        // --- 乱数生成（最低45秒〜65秒程度の自然なゆらぎ） ---
+        function generateSchedule(count) {
+            const list = [];
+            for (let i = 0; i < count; i++) {
+                const r = Math.random();
+                let extra;
+                if (r < 0.75) {
+                    extra = Math.random() * 12;
+                } else {
+                    extra = 12 + Math.random() * 8;
+                }
+                const sec = Math.round(Math.max(45, Math.min(65, 45 + extra)));
+                list.push(sec);
+            }
+            return list;
+        }
+
+        // --- フォーマット補助 ---
+        function formatMMSS(totalSec) {
+            const s = Math.max(0, Math.round(totalSec));
+            const m = Math.floor(s / 60);
+            const rem = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+        }
+
+        function formatMinSecJP(totalSec) {
+            const s = Math.max(0, Math.round(totalSec));
+            const m = Math.floor(s / 60);
+            const rem = s % 60;
+            return `${String(m).padStart(2, '0')}分${String(rem).padStart(2, '0')}秒`;
+        }
+
+        function formatETA(remainingSec) {
+            const eta = new Date(Date.now() + Math.max(0, remainingSec) * 1000);
+            const hh = String(eta.getHours()).padStart(2, '0');
+            const mm = String(eta.getMinutes()).padStart(2, '0');
+            return `${hh}:${mm}`;
+        }
+
+        function getTotalScheduleSec() {
+            return state.schedule.reduce((sum, v) => sum + v, 0);
+        }
+
+        function showToast(msg) {
+            el.toast.textContent = msg;
+            el.toast.classList.remove('opacity-0');
+            el.toast.classList.add('opacity-100');
+            setTimeout(() => {
+                el.toast.classList.remove('opacity-100');
+                el.toast.classList.add('opacity-0');
+            }, 1800);
+        }
+
+        function triggerCardFlash(isFinish = false) {
+            const cls = isFinish ? 'animate-finish' : 'animate-flash';
+            el.appCard.classList.remove('animate-flash', 'animate-finish');
+            void el.appCard.offsetWidth;
+            el.appCard.classList.add(cls);
+        }
+
+        // --- UI描画：設定画面 ---
+        function renderSetup() {
+            const totalSec = getTotalScheduleSec();
+            el.totalDurationDisplay.textContent = formatMMSS(totalSec);
+            el.etaDisplay.textContent = formatETA(totalSec);
+
+            el.scheduleChips.innerHTML = '';
+            state.schedule.forEach((sec, idx) => {
+                const chip = document.createElement('span');
+                chip.className = 'inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-surface-700/80 border border-surface-600 text-[11px] font-mono text-slate-300';
+                chip.innerHTML = `<span class="text-slate-500">${idx + 1}P:</span><span class="text-sky-300 font-semibold">${sec}s</span>`;
+                el.scheduleChips.appendChild(chip);
+            });
+        }
+
+        function updatePageCount(newCount) {
+            const clamped = Math.max(1, Math.min(100, parseInt(newCount, 10) || 1));
+            state.pageCount = clamped;
+            el.pageCountInput.value = clamped;
+            state.schedule = generateSchedule(clamped);
+            renderSetup();
+        }
+
+        // --- UI描画：タイマー実行画面 ---
+        function renderTimer() {
+            const totalPages = state.schedule.length;
+            const currentTargetSec = state.schedule[state.currentIndex] || 0;
+            const currentTargetMs = currentTargetSec * 1000;
+            const remainingMs = Math.max(0, currentTargetMs - state.pageElapsedMs);
+            const remainingSec = remainingMs / 1000;
+
+            el.currentPageDisplay.textContent = state.currentIndex + 1;
+            el.totalPagesDisplay.textContent = totalPages;
+            el.countdownDisplay.textContent = Math.ceil(remainingSec);
+            el.targetSecLabel.textContent = `目標: ${currentTargetSec}秒`;
+
+            const ratio = currentTargetMs > 0 ? Math.min(1, state.pageElapsedMs / currentTargetMs) : 1;
+            el.progressRing.style.strokeDashoffset = RING_CIRCUMFERENCE * ratio;
+
+            const pastTotalSec = state.schedule.slice(0, state.currentIndex).reduce((a, b) => a + b, 0);
+            const totalAllSec = getTotalScheduleSec();
+            const overallElapsedSec = pastTotalSec + (state.pageElapsedMs / 1000);
+            const overallRemainingSec = Math.max(0, totalAllSec - overallElapsedSec);
+            const overallPercent = totalAllSec > 0 ? Math.min(100, (overallElapsedSec / totalAllSec) * 100) : 100;
+
+            el.overallRemainingLabel.textContent = `全体残り: ${formatMMSS(overallRemainingSec)}`;
+            el.overallEtaLabel.textContent = `終了予定: ${formatETA(overallRemainingSec)}`;
+            el.overallProgressBar.style.width = `${overallPercent}%`;
+
+            if (state.currentIndex < totalPages - 1) {
+                el.nextPagePreview.textContent = `次のページ (${state.currentIndex + 2}P): ${state.schedule[state.currentIndex + 1]}秒`;
+            } else {
+                el.nextPagePreview.textContent = 'これが最終ページです';
+            }
+
+            document.title = `[${state.currentIndex + 1}/${totalPages}] ${Math.ceil(remainingSec)}s - Page Pace`;
+        }
+
+        // --- タイマー制御（一時停止なしのノンストップ設計） ---
+        function setView(viewName) {
+            el.setupView.classList.add('hidden');
+            el.timerView.classList.add('hidden');
+            el.completeView.classList.add('hidden');
+
+            if (viewName === 'setup') {
+                el.setupView.classList.remove('hidden');
+                el.statusBadge.textContent = '待機中';
+                el.statusBadge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-surface-700 text-slate-400 border border-surface-600';
+                document.title = 'Page Pace - ランダムページめくりタイマー';
+            } else if (viewName === 'timer') {
+                el.timerView.classList.remove('hidden');
+                el.statusBadge.textContent = '実行中';
+                el.statusBadge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30';
+            } else if (viewName === 'complete') {
+                el.completeView.classList.remove('hidden');
+                el.statusBadge.textContent = '完了';
+                el.statusBadge.className = 'text-[11px] font-medium px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+                document.title = '完了！ - Page Pace';
+            }
+        }
+
+        function startTimer() {
+            unlockAudioForAutoplay();
+            closeSummaryPanel();
+
+            const now = Date.now();
+            state.currentIndex = 0;
+            state.completedPages = 0;
+            state.hadSkip = false;
+            state.pageElapsedMs = 0;
+            state.sessionElapsedMs = 0;
+            state.sessionStartMs = now;
+            state.isRunning = true;
+            state.lastTickTime = now;
+
+            setView('timer');
+            renderTimer();
+            requestWakeLock();
+
+            if (state.intervalId) clearInterval(state.intervalId);
+            state.intervalId = setInterval(tick, 100);
+        }
+
+        function tick() {
+            if (!state.isRunning) return;
+
+            const now = Date.now();
+            const delta = Math.max(0, now - state.lastTickTime);
+            state.lastTickTime = now;
+            state.pageElapsedMs += delta;
+            state.sessionElapsedMs = state.sessionStartMs ? Math.max(0, now - state.sessionStartMs) : state.sessionElapsedMs + delta;
+
+            const currentTargetMs = state.schedule[state.currentIndex] * 1000;
+
+            if (state.pageElapsedMs >= currentTargetMs) {
+                advanceToNextPage(true);
+            } else {
+                renderTimer();
+            }
+        }
+
+        function advanceToNextPage(fromTimer = false) {
+            if (!fromTimer) {
+                state.hadSkip = true;
+            }
+            state.completedPages = Math.min(state.schedule.length, state.currentIndex + 1);
+
+            if (state.currentIndex < state.schedule.length - 1) {
+                state.currentIndex += 1;
+                state.pageElapsedMs = 0;
+                state.lastTickTime = Date.now();
+
+                if (fromTimer) {
+                    playChime(false);
+                    triggerVibration();
+                    triggerCardFlash(false);
+                    showToast(`${state.currentIndex + 1}ページ目へめくってください`);
+                } else {
+                    showToast(`スキップして${state.currentIndex + 1}ページ目へ移動しました`);
+                }
+                renderTimer();
+            } else {
+                finishTimer(true);
+            }
+        }
+
+        function finishTimer(playSound = true) {
+            const actualSec = getActualElapsedSeconds();
+            state.isRunning = false;
+            state.sessionStartMs = null;
+            if (state.intervalId) {
+                clearInterval(state.intervalId);
+                state.intervalId = null;
+            }
+            releaseWakeLock();
+
+            if (playSound) {
+                playChime(true);
+                triggerVibration();
+                triggerCardFlash(true);
+            }
+
+            const totalPages = state.schedule.length;
+            const completedPages = Math.max(totalPages, state.completedPages);
+            const entry = recordSessionHistory(completedPages, totalPages, actualSec, {
+                skipped: state.hadSkip,
+                status: 'completed'
+            });
+
+            if (entry) {
+                el.completeSummary.textContent = `${entry.pages}/${entry.totalPages}ページを実測${formatMinSecJP(entry.seconds)}で完走し、履歴に保存しました。`;
+                el.lastSessionBadge.textContent = `${entry.pages}/${entry.totalPages}P / ${formatMMSS(entry.seconds)}${entry.skipped ? ' (スキップ有)' : ''}`;
+            } else {
+                el.completeSummary.textContent = `${totalPages}ページを完走しました（経過1秒未満のため履歴未保存）。`;
+                el.lastSessionBadge.textContent = `${totalPages}P / 00:00`;
+            }
+            setView('complete');
+        }
+
+        function resetTimer() {
+            const actualSec = getActualElapsedSeconds();
+            const wasRunning = state.isRunning || state.sessionStartMs !== null;
+            const completedPages = Math.max(
+                state.completedPages,
+                state.pageElapsedMs >= 1000 ? state.currentIndex + 1 : state.currentIndex
+            );
+
+            state.isRunning = false;
+            state.sessionStartMs = null;
+            if (state.intervalId) {
+                clearInterval(state.intervalId);
+                state.intervalId = null;
+            }
+            releaseWakeLock();
+
+            if (wasRunning && completedPages >= 1 && actualSec >= 1) {
+                const entry = recordSessionHistory(completedPages, state.schedule.length, actualSec, {
+                    skipped: state.hadSkip,
+                    status: 'partial'
+                });
+                if (entry) {
+                    showToast(`途中実績 ${entry.pages}/${entry.totalPages}P (${formatMMSS(entry.seconds)}) を保存しました`);
+                }
+            }
+
+            state.currentIndex = 0;
+            state.completedPages = 0;
+            state.hadSkip = false;
+            state.pageElapsedMs = 0;
+            state.sessionElapsedMs = 0;
+
+            setView('setup');
+            renderSetup();
+        }
+
+        // --- イベントリスナー ---
+        el.btnDecPage.addEventListener('click', () => updatePageCount(state.pageCount - 1));
+        el.btnIncPage.addEventListener('click', () => updatePageCount(state.pageCount + 1));
+        el.pageCountInput.addEventListener('change', (e) => updatePageCount(e.target.value));
+        el.btnReroll.addEventListener('click', () => {
+            state.schedule = generateSchedule(state.pageCount);
+            renderSetup();
+            showToast('秒数を再抽選しました');
+        });
+
+        el.btnStart.addEventListener('click', startTimer);
+        el.btnReset.addEventListener('click', resetTimer);
+        el.btnSkip.addEventListener('click', () => advanceToNextPage(false));
+
+        el.btnSummarySetup.addEventListener('click', openSummaryPanel);
+        el.btnSummaryComplete.addEventListener('click', openSummaryPanel);
+        el.btnCloseSummary.addEventListener('click', closeSummaryPanel);
+        el.btnClearHistory.addEventListener('click', clearHistory);
+
+        el.btnNextCourse.addEventListener('click', () => {
+            state.schedule = generateSchedule(state.pageCount);
+            setView('setup');
+            renderSetup();
+        });
+
+        el.volumeSlider.addEventListener('input', (e) => {
+            state.volume = parseFloat(e.target.value);
+            if (state.volume > 0 && state.isMuted) {
+                state.isMuted = false;
+                el.iconVolOn.classList.remove('hidden');
+                el.iconVolOff.classList.add('hidden');
+            }
+        });
+
+        el.btnMute.addEventListener('click', () => {
+            state.isMuted = !state.isMuted;
+            el.iconVolOn.classList.toggle('hidden', state.isMuted);
+            el.iconVolOff.classList.toggle('hidden', !state.isMuted);
+        });
+
+        el.btnTestSound.addEventListener('click', () => {
+            playChime(false);
+            triggerVibration();
+            triggerCardFlash(false);
+        });
+
+        el.toggleVibrate.addEventListener('change', (e) => {
+            state.vibrateEnabled = e.target.checked;
+            updateVibrateUI();
+            if (state.vibrateEnabled && supportsVibrate) {
+                try { navigator.vibrate(150); } catch (_) {}
+            }
+        });
+
+        el.toggleWakeLock.addEventListener('change', (e) => {
+            state.wakeLockEnabled = e.target.checked;
+            if (state.wakeLockEnabled) {
+                if (state.isRunning) requestWakeLock();
+                else updateWakeLockUI('待機中', false);
+            } else {
+                releaseWakeLock();
+            }
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && state.isRunning && state.wakeLockEnabled) {
+                requestWakeLock();
+            }
+        });
+
+        // --- 初期化 ---
+        initWavAudio();
+        loadHistory();
+        state.schedule = generateSchedule(state.pageCount);
+        updateVibrateUI();
+        updateWakeLockUI(state.wakeLockEnabled ? '待機中' : 'OFF', false);
+        renderSetup();
+        renderHistorySummary();
+
+        state.etaTimerId = setInterval(() => {
+            if (!state.isRunning) {
+                el.etaDisplay.textContent = formatETA(getTotalScheduleSec());
+            }
+        }, 15000);
+    </script>
+</body>
+</html>
